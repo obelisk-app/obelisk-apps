@@ -51,6 +51,8 @@ This package is the sidecar that keeps those files current.
 
 nostr-tools 2.25 on Node 22's built-in `WebSocket` recurses without end on the first relay that won't connect. The first deploy crash-looped with "Maximum call stack size exceeded". `src/index.ts` switches the pool to the `ws` package. Keep that.
 
+For an interrupted handshake, `ws` emits an asynchronous error after the relay pool has removed `onerror`. `RelaySocket` keeps a one-time listener for this cancellation. The pool still rejects the timed-out connection. The loopback regression test uses a stalled TCP peer followed by a healthy WebSocket server.
+
 ## Tests
 
 `npm test` covers the graph walk (hops, newest list wins, the 200-author batches, the budget cut-off, a fetcher that throws), the discard rule, the tier ladder, the tier files and the disk guard. The fork's own tests cover `pubkeysFile` and `sandboxBlobs` (`tests/unit/pubkeys-file.test.ts`, `tests/e2e/wot-rules.test.ts`).

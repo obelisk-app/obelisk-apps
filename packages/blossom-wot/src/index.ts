@@ -8,7 +8,7 @@
  *            maxHops); rewrite at once, rebuild if the roots or depth changed
  */
 import { SimplePool, useWebSocketImplementation } from 'nostr-tools/pool';
-import WebSocket from 'ws';
+import { RelaySocket } from './relay-socket.js';
 
 import { loadConfig } from './config.js';
 import { dirBytes, freeBytes, judgeDisk, tierLists, writeTierFiles, type GuardVerdict } from './tiers.js';
@@ -18,7 +18,7 @@ import { acceptRebuild, buildGraph, loadGraph, saveGraph, type ContactList, type
 // nostr-tools 2.25's onerror calls close(): unbounded recursion on the first
 // unreachable relay ("Maximum call stack size exceeded", crash loop under pm2).
 // The `ws` package doesn't, so the pool uses it.
-useWebSocketImplementation(WebSocket);
+useWebSocketImplementation(RelaySocket);
 
 const log = (msg: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ t: new Date().toISOString(), msg, ...extra }));
