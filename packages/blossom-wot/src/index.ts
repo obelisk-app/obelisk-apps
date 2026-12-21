@@ -9,6 +9,8 @@
  */
 import { SimplePool, useWebSocketImplementation } from 'nostr-tools/pool';
 import { RelaySocket } from './relay-socket.js';
+import { statSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { loadConfig } from './config.js';
 import { dirBytes, freeBytes, judgeDisk, tierLists, writeTierFiles, type GuardVerdict } from './tiers.js';
@@ -34,8 +36,17 @@ function poolFetcher(relays: string[]) {
   };
 }
 
+const stateDir = process.env.WOT_STATE_DIR ?? join(process.cwd(), 'data');
+const configPath = join(stateDir, 'config.json');
+function revision() {
+  const s = statSync(configPath, {throwIfNoEntry:false});
+  return s?.isFile() && s.size ? `${s.ino}:${s.mtimeMs}:${s.size}` : null;
+}
+let loaded = revision();
 const cfg = loadConfig();
 let graph: GraphSnapshot | null = loadGraph(cfg.stateDir);
+if (graph && (graph.roots.join() !== cfg.referenceAccounts.join() || graph.maxHops !== cfg.maxHops)) graph = null;
+let generation = 0;
 let guard: GuardVerdict = { open: true };
 let building = false;
 
@@ -53,6 +64,7 @@ function publish(reason: string): void {
 async function rebuild(reason: string): Promise<void> {
   if (building) return;
   building = true;
+  const startedGeneration = generation;
   const started = Date.now();
   try {
     const next = await buildGraph({
@@ -61,6 +73,7 @@ async function rebuild(reason: string): Promise<void> {
       fetchBudget: cfg.fetchBudget,
       fetch: poolFetcher(cfg.followRelays),
     });
+    if (generation !== startedGeneration) return;
     const admitted = Object.keys(next.hops).length;
     if (!acceptRebuild(graph, next)) {
       log('follow graph rebuild discarded (less than half the previous admitted set)', {
@@ -79,6 +92,7 @@ async function rebuild(reason: string): Promise<void> {
     log('follow graph rebuild failed', { reason, error: String(err) });
   } finally {
     building = false;
+    if (generation !== startedGeneration) void rebuild('config');
   }
 }
 
@@ -102,7 +116,7 @@ void rebuild('startup');
 const rebuildTimer = setInterval(() => void rebuild('interval'), cfg.rebuildIntervalMs);
 const guardTimer = setInterval(checkDisk, cfg.guardIntervalMs);
 
-process.on('SIGHUP', () => {
+function reload() {
   const next = loadConfig();
   const rootsChanged = next.maxHops !== cfg.maxHops
     || next.referenceAccounts.join() !== cfg.referenceAccounts.join()
@@ -112,12 +126,28 @@ process.on('SIGHUP', () => {
     followRelays: next.followRelays, maxHops: next.maxHops,
   });
   log('config reloaded', { manualAllow: next.manualAllow.length, blocked: next.blocked.length, rootsChanged });
-  publish('sighup');
   if (rootsChanged) {
+    generation++;
     graph = null;
-    void rebuild('sighup');
   }
-});
+  publish('config');
+  if (rootsChanged) void rebuild('config');
+}
+
+function refresh() {
+  try {
+    const current = revision();
+    if (!current) return;
+    reload();
+    loaded = current;
+  } catch { log('configuration reload failed'); }
+}
+process.on('SIGHUP', refresh);
+// The operator panel replaces the file atomically. No shell or PM2 privileges
+// are needed by the HTTP handler. Preserve the last valid state on bad input.
+setInterval(() => {
+  try { if (revision() !== loaded) refresh(); } catch { log('configuration check failed'); }
+}, 2000).unref();
 
 process.on('unhandledRejection', (err) => log('unhandled rejection', { error: String(err) }));
 

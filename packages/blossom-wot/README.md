@@ -9,6 +9,8 @@ The server itself isn't here. It's **[obelisk-app/blossom-server](https://github
 
 This package is the sidecar that keeps those files current.
 
+The Blossom operator panel updates `config.json` by atomic rename. The worker checks the file revision every two seconds and still accepts SIGHUP. A change to roots or depth drops the previous graph immediately, keeps manual grants subject to the block list and disk guard, and starts a new walk. An earlier in-flight walk cannot republish its result. The `retention` section belongs to the server. Run `npm run build` and `node test-reload.mjs` to exercise the worker against a stalled loopback peer.
+
 ## Trust boundary
 
 **Anyone can read. Only the web of trust can write.** The ladder is obelisk-relay's own (`src/whitelist.rs` `tier_of`):
